@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Merry Christmas — Starlight Particle Tree</title>
+  <style>
+    :root {
+      --bg-0: #050308;
+      --bg-1: #160919;
+      --panel: rgba(16, 11, 24, 0.56);
+      --line: rgba(255, 205, 236, 0.2);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(255, 120, 205, 0.14), transparent 46%),
+        radial-gradient(circle at 50% 82%, rgba(255, 206, 148, 0.08), transparent 52%),
+        linear-gradient(180deg, var(--bg-1) 0%, var(--bg-0) 72%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans TC", sans-serif;
+      touch-action: none;
+      user-select: none;
+    }
+    #gl, #intro {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #intro { z-index: 2; pointer-events: none; }
+    #gl { z-index: 1; }
+
+    #title {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 44%);
+      left: 50%;
+      z-index: 4;
+      width: min(92vw, 680px);
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, 10px);
+      transition: opacity 0.6s ease, transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #title.show { transform: translate(-50%, 0); }
+    #title .script {
+      font-family: "Snell Roundhand", "Apple Chancery", Georgia, serif;
+      font-style: italic;
+      font-size: clamp(32px, 7.6vw, 58px);
+      line-height: 1.05;
+      letter-spacing: 0.02em;
+      min-height: 1.05em;
+      background: linear-gradient(120deg, #ffffff 0%, #ffd4ee 48%, #ffe5bd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 18px rgba(255, 136, 210, 0.65)) drop-shadow(0 2px 10px rgba(5, 3, 8, 0.85));
+    }
+
+    #hud {
+      position: fixed;
+      left: 50%;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      max-width: calc(100vw - 20px);
+      overflow-x: auto;
+    }
+    button {
+      appearance: none;
+      border: 1px solid rgba(255, 214, 240, 0.24);
+      background: rgba(255, 133, 207, 0.16);
+      color: #fff;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    button:active { transform: scale(0.96); }
+    #clock {
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: rgba(255, 232, 246, 0.82);
+      padding: 0 4px;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gl"></canvas>
+  <canvas id="intro"></canvas>
+
+  <header id="title">
+    <div class="script" id="title-text" aria-label="Merry Christmas"></div>
+  </header>
+
+  <div id="hud">
+    <button id="play" type="button">暫停</button>
+    <button id="replay" type="button">重播</button>
+    <button id="loopMode" type="button">循環：開</button>
+    <button id="auto" type="button">自轉：開</button>
+    <span id="clock">0.0s / 16.5s</span>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.169.0/build/three.module.js';
+
+    const glCanvas = document.getElementById('gl');
+    const introCanvas = document.getElementById('intro');
+    const ctx = introCanvas.getContext('2d');
+    const titleEl = document.getElementById('title');
+    const titleTextEl = document.getElementById('title-text');
+    const clockEl = document.getElementById('clock');
+
+    const TITLE_TEXT = 'Merry Christmas';
+
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const DPR = Math.min(window.devicePixelRatio || 1, isMobile ? 2 : 2.5);
+
+    const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x090510, 0.04);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 3.3, 10.8);
+    camera.lookAt(0, 2.85, 0);
+
+    function makeGlowTexture() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.32, 'rgba(255,165,222,0.75)');
+      grad.addColorStop(1, 'rgba(255,120,205,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
+    }
+    const glowTex = makeGlowTexture();
+
+    const COUNT = isMobile ? 13000 : 21000;
+    const geo = new THREE.BufferGeometry();
+    const targetPos = new Float32Array(COUNT * 3);
+    const startPos = new Float32Array(COUNT * 3);
+    const colors = new Float32Array(COUNT * 3);
+    const phases = new Float32Array(COUNT);
+
+    const cWhite = new THREE.Color('#fff7fc');
+    const cPink = new THREE.Color('#ff7ec9');
+    const cRose = new THREE.Color('#eb3b94');
+    const cGold = new THREE.Color('#ffe1b5');
+
+    for (let i = 0; i < COUNT; i++) {
+      const t = i / COUNT;
+      const h = 5.45;
+      const y = t * h;
+      const radius = Math.pow(1 - t, 1.08) * 2.28 + 0.04;
+      const ribbon = i % 6 === 0;
+
+      let angle, r;
+      if (ribbon) {
+        const branch = i % 2 === 0 ? 0 : Math.PI;
+        angle = t * Math.PI * 16 + branch;
+        r = radius * 1.02;
+      } else {
+        angle = Math.random() * Math.PI * 2 + t * 14;
+        r = radius * (0.25 + 0.75 * Math.pow(Math.random(), 0.62));
+      }
+
+      targetPos[i * 3] = Math.cos(angle) * r;
+      targetPos[i * 3 + 1] = y;
+      targetPos[i * 3 + 2] = Math.sin(angle) * r;
+
+      const u = Math.random() * Math.PI * 2;
+      const v = Math.acos(2 * Math.random() - 1);
+      const sr = 0.2 + Math.random() * 2.4;
+      startPos[i * 3] = sr * Math.sin(v) * Math.cos(u);
+      startPos[i * 3 + 1] = 2.6 + sr * Math.cos(v) * 0.65;
+      startPos[i * 3 + 2] = sr * Math.sin(v) * Math.sin(u);
+
+      const col = new THREE.Color();
+      if (ribbon) col.lerpColors(cGold, cWhite, 0.55 + Math.random() * 0.45);
+      else if (Math.random() < 0.16) col.copy(cGold);
+      else if (Math.random() < 0.35) col.copy(cWhite);
+      else col.lerpColors(cRose, cPink, Math.random());
+
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+      phases[i] = Math.random() * Math.PI * 2;
+    }
+
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(startPos), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const treeMat = new THREE.PointsMaterial({
+      size: isMobile ? 0.08 : 0.068,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const treeGroup = new THREE.Group();
+    treeGroup.add(new THREE.Points(geo, treeMat));
+
+    const RING_COUNT = isMobile ? 2200 : 3800;
+    const ringGeo = new THREE.BufferGeometry();
+    const ringPos = new Float32Array(RING_COUNT * 3);
+    const ringCol = new Float32Array(RING_COUNT * 3);
+    for (let i = 0; i < RING_COUNT; i++) {
+      const band = i % 3;
+      const r = band === 0 ? 1.4 + Math.random() * 0.14 : band === 1 ? 2.85 + Math.random() * 0.16 : Math.random() * 4.6;
+      const a = Math.random() * Math.PI * 2;
+      ringPos[i * 3] = Math.cos(a) * r;
+      ringPos[i * 3 + 1] = -0.06;
+      ringPos[i * 3 + 2] = Math.sin(a) * r;
+      const fade = Math.max(0.18, 1 - r / 5.2);
+      ringCol[i * 3] = 1.0 * fade;
+      ringCol[i * 3 + 1] = (band === 0 ? 0.85 : 0.52) * fade;
+      ringCol[i * 3 + 2] = (band === 0 ? 0.68 : 0.85) * fade;
+    }
+    ringGeo.setAttribute('position', new THREE.BufferAttribute(ringPos, 3));
+    ringGeo.setAttribute('color', new THREE.BufferAttribute(ringCol, 3));
+    const ringMat = new THREE.PointsMaterial({
+      size: 0.075,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.68,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    treeGroup.add(new THREE.Points(ringGeo, ringMat));
+
+    function sampleStarPoint(outerR, innerR, t) {
+      const pts = [];
+      for (let k = 0; k < 10; k++) {
+        const ang = -Math.PI / 2 + (k * Math.PI) / 5;
+        const rad = k % 2 === 0 ? outerR : innerR;
+        pts.push([Math.cos(ang) * rad, Math.sin(ang) * rad]);
+      }
+      const segCount = 10;
+      const scaled = t * segCount;
+      const idx = Math.min(segCount - 1, Math.floor(scaled));
+      const local = scaled - idx;
+      const [x1, y1] = pts[idx];
+      const [x2, y2] = pts[(idx + 1) % segCount];
+      return [x1 + (x2 - x1) * local, y1 + (y2 - y1) * local];
+    }
+
+    const STAR_COUNT = 1600;
+    const starGeo = new THREE.BufferGeometry();
+    const starPos = new Float32Array(STAR_COUNT * 3);
+    const starCol = new Float32Array(STAR_COUNT * 3);
+    for (let i = 0; i < STAR_COUNT; i++) {
+      const layer = i % 4;
+      let x = 0, y = 0, z = 0;
+      const col = new THREE.Color();
+
+      if (layer === 0 || layer === 1) {
+        const [bx, by] = sampleStarPoint(0.76, 0.3, Math.random());
+        const jitter = layer === 0 ? 0.025 : 0.08;
+        x = bx + (Math.random() - 0.5) * jitter;
+        y = by + (Math.random() - 0.5) * jitter;
+        z = (Math.random() - 0.5) * 0.22;
+        col.lerpColors(cGold, cWhite, 0.65 + Math.random() * 0.35);
+      } else if (layer === 2) {
+        const arm = Math.floor(Math.random() * 5);
+        const ang = -Math.PI / 2 + (arm * Math.PI * 2) / 5;
+        const r = Math.pow(Math.random(), 1.6) * 0.62;
+        const spread = (1 - r / 0.62) * 0.22 + 0.03;
+        const perp = ang + Math.PI / 2;
+        const offset = (Math.random() - 0.5) * spread;
+        x = Math.cos(ang) * r + Math.cos(perp) * offset;
+        y = Math.sin(ang) * r + Math.sin(perp) * offset;
+        z = (Math.random() - 0.5) * 0.14;
+        col.lerpColors(cPink, cGold, Math.random());
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        const r = 0.96 + (Math.random() - 0.5) * 0.16;
+        x = Math.cos(a) * r;
+        y = Math.sin(a) * r;
+        z = (Math.random() - 0.5) * 0.1;
+        col.lerpColors(cWhite, cPink, 0.45);
+      }
+
+      starPos[i * 3] = x;
+      starPos[i * 3 + 1] = y;
+      starPos[i * 3 + 2] = z;
+      starCol[i * 3] = col.r;
+      starCol[i * 3 + 1] = col.g;
+      starCol[i * 3 + 2] = col.b;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
+
+    const starMat = new THREE.PointsMaterial({
+      size: 0.082,
+      map: glowTex,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.98,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const starGroup = new THREE.Group();
+    starGroup.position.set(0, 5.95, 0);
+    starGroup.add(new THREE.Points(starGeo, starMat));
+    starGroup.scale.setScalar(0.001);
+    treeGroup.add(starGroup);
+
+    scene.add(treeGroup);
+
+    const SNOW = isMobile ? 750 : 1500;
+    const snowGeo = new THREE.BufferGeometry();
+    const snowPos = new Float32Array(SNOW * 3);
+    const snowVel = new Float32Array(SNOW);
+    for (let i = 0; i < SNOW; i++) {
+      snowPos[i * 3] = (Math.random() - 0.5) * 16;
+      snowPos[i * 3 + 1] = Math.random() * 11;
+      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 12;
+      snowVel[i] = 0.35 + Math.random() * 0.7;
+    }
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snowMat = new THREE.PointsMaterial({
+      size: 0.068,
+      map: glowTex,
+      color: 0xfff3fa,
+      transparent: true,
+      opacity: 0.65,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+    scene.add(new THREE.Points(snowGeo, snowMat));
+
+    scene.add(new THREE.AmbientLight(0xffd2ee, 0.85));
+
+    let autoSpin = true;
+    let yaw = 0, targetYaw = 0;
+    let dist = 10.8, targetDist = 10.8;
+    let dragging = false, lastX = 0, pinchDist = 0;
+
+    glCanvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; });
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      targetYaw += (e.clientX - lastX) * 0.008;
+      lastX = e.clientX;
+    });
+    window.addEventListener('pointerup', () => { dragging = false; });
+
+    glCanvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      }
+    }, { passive: true });
+    glCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2) {
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        targetDist = THREE.MathUtils.clamp(targetDist + (pinchDist - d) * 0.025, 6.5, 16);
+        pinchDist = d;
+      }
+    }, { passive: true });
+
+    function resize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(DPR);
+      renderer.setSize(w, h, false);
+      introCanvas.width = w * DPR;
+      introCanvas.height = h * DPR;
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    const dust = Array.from({ length: 70 }, (_, i) => ({ seed: i * 13.7, band: i % 3 }));
+
+    function cometCurve(t, side, bend) {
+      const w = window.innerWidth, h = window.innerHeight;
+      const cx = w * 0.5, cy = h * 0.53;
+      const x0 = cx + side * w * 0.68;
+      const y0 = cy + bend * h * 0.42;
+      const x1 = cx + side * w * 0.16;
+      const y1 = cy - Math.abs(bend) * h * 0.36;
+      const u = 1 - t;
+      return {
+        x: u * u * x0 + 2 * u * t * x1 + t * t * cx,
+        y: u * u * y0 + 2 * u * t * y1 + t * t * cy
+      };
+    }
+
+    function renderIntro(t, masterAlpha) {
+      const w = window.innerWidth, h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      if (t > 3.2) return;
+
+      const p = Math.min(1, t / 2.25);
+      const ease = 1 - Math.pow(1 - p, 2.6);
+      const fade = (t < 2.0 ? 1 : Math.max(0, 1 - (t - 2.0) / 1.2)) * masterAlpha;
+
+      const comets = [
+        { side: -1, bend: -0.34, color: '255, 226, 184', width: 12 },
+        { side:  1, bend:  0.28, color: '255, 136, 210', width: 14 },
+        { side: -1, bend:  0.46, color: '255, 185, 232', width: 8 }
+      ];
+
+      comets.forEach((c, ci) => {
+        const samples = 26;
+        const tailSpan = 0.36;
+        for (let i = 0; i < samples; i++) {
+          const frac = i / samples;
+          const headT = Math.max(0, ease - frac * tailSpan);
+          const pt = cometCurve(headT, c.side, c.bend);
+          const taper = (1 - frac) * (1 - frac);
+          const radius = Math.max(0.8, c.width * taper * 0.55);
+
+          ctx.save();
+          ctx.globalAlpha = fade * taper * 0.65;
+          ctx.fillStyle = i < 4 ? '#ffffff' : `rgba(${c.color}, 1)`;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        const head = cometCurve(ease, c.side, c.bend);
+        const halo = ctx.createRadialGradient(head.x, head.y, 0, head.x, head.y, 34);
+        halo.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+        halo.addColorStop(0.35, `rgba(${c.color},${0.55 * fade})`);
+        halo.addColorStop(1, `rgba(${c.color},0)`);
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(head.x, head.y, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        dust.forEach((d, di) => {
+          if (di % 3 !== ci) return;
+          const lag = ((di * 0.037 + t * 0.12) % tailSpan);
+          const pt = cometCurve(Math.max(0, ease - lag), c.side, c.bend);
+          const scatter = (1 - lag / tailSpan) * 26;
+          const dx = Math.cos(d.seed + t * 4) * scatter;
+          const dy = Math.sin(d.seed + t * 4) * scatter;
+          ctx.save();
+          ctx.globalAlpha = fade * (1 - lag / tailSpan) * 0.7;
+          ctx.fillStyle = di % 2 === 0 ? '#fff3da' : '#ff9ad7';
+          ctx.beginPath();
+          ctx.arc(pt.x + dx, pt.y + dy, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+      });
+
+      if (t >= 1.9) {
+        const rProg = (t - 1.9) / 1.3;
+        const cx = w * 0.5, cy = h * 0.53;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - rProg) * 0.65 * masterAlpha;
+        ctx.strokeStyle = '#ffe5bd';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, 20 + rProg * Math.min(w, h) * 0.36, 9 + rProg * 64, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    const LOOP = 16.5;
+    let playing = true;
+    let loopEnabled = true;
+    let pausedAt = 0;
+    let start = performance.now();
+    let prev = start;
+    let titleShown = false;
+    let lastTyped = -1;
+
+    const playBtn = document.getElementById('play');
+    const loopBtn = document.getElementById('loopMode');
+    const autoBtn = document.getElementById('auto');
+
+    function resetOverlays() {
+      titleShown = false;
+      lastTyped = -1;
+      titleEl.classList.remove('show');
+      titleEl.style.opacity = '0';
+      titleTextEl.textContent = '';
+    }
+
+    function replay() {
+      start = performance.now();
+      prev = start;
+      pausedAt = 0;
+      playing = true;
+      playBtn.textContent = '暫停';
+      resetOverlays();
+    }
+
+    document.getElementById('replay').addEventListener('click', replay);
+    playBtn.addEventListener('click', () => {
+      playing = !playing;
+      if (playing) {
+        start = performance.now() - pausedAt * 1000;
+        prev = performance.now();
+        playBtn.textContent = '暫停';
+      } else {
+        pausedAt = loopEnabled
+          ? ((performance.now() - start) % (LOOP * 1000)) / 1000
+          : Math.min(LOOP, (performance.now() - start) / 1000);
+        playBtn.textContent = '繼續';
+      }
+    });
+    loopBtn.addEventListener('click', () => {
+      loopEnabled = !loopEnabled;
+      loopBtn.textContent = loopEnabled ? '循環：開' : '循環：單次';
+      if (loopEnabled && playing) {
+        const cur = ((performance.now() - start) / 1000) % LOOP;
+        start = performance.now() - cur * 1000;
+      }
+    });
+    autoBtn.addEventListener('click', () => {
+      autoSpin = !autoSpin;
+      autoBtn.textContent = autoSpin ? '自轉：開' : '自轉：關';
+    });
+
+    function frame(now) {
+      requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
+
+      const raw = playing ? (now - start) / 1000 : pausedAt;
+      let t;
+      if (loopEnabled) {
+        const prevCycle = Math.floor(Math.max(0, raw - dt) / LOOP);
+        const currCycle = Math.floor(raw / LOOP);
+        if (currCycle > prevCycle && raw >= LOOP) resetOverlays();
+        t = raw % LOOP;
+      } else {
+        t = Math.min(LOOP, Math.max(0, raw));
+      }
+
+      const fadeIn = THREE.MathUtils.smoothstep(t, 0.0, 0.6);
+      const fadeOut = loopEnabled && t > 14.4 ? 1 - THREE.MathUtils.smoothstep(t, 14.4, 16.3) : 1;
+      const masterAlpha = Math.max(0.04, Math.min(fadeIn, fadeOut));
+
+      clockEl.textContent = `${t.toFixed(1)}s / ${LOOP.toFixed(1)}s`;
+      renderIntro(t, masterAlpha);
+
+      // 星星在 6.2s ~ 7.6s 展開
+      const showStar = THREE.MathUtils.smoothstep(t, 6.2, 7.6);
+      const pulse = 1 + 0.08 * Math.pow(Math.max(0, Math.sin(now * 0.0055)), 5);
+      starGroup.scale.setScalar(Math.max(0.001, showStar * pulse));
+      starGroup.rotation.y = Math.sin(now * 0.0016) * 0.35;
+      starGroup.rotation.z = Math.sin(now * 0.0011) * 0.06;
+
+      // 7.2s 起淡入並逐字顯示 "Merry Christmas"
+      if (t > 7.2 && !titleShown) {
+        titleShown = true;
+        titleEl.classList.add('show');
+      }
+      titleEl.style.opacity = titleShown ? String(masterAlpha) : '0';
+
+      const typeProgress = THREE.MathUtils.clamp((t - 7.4) / 2.8, 0, 1);
+      const typed = t > 7.4 ? Math.floor(typeProgress * TITLE_TEXT.length) : 0;
+      if (typed !== lastTyped) {
+        lastTyped = typed;
+        titleTextEl.textContent = TITLE_TEXT.slice(0, typed);
+      }
+
+      const posAttr = geo.getAttribute('position');
+      const arr = posAttr.array;
+      const assemble = THREE.MathUtils.smoothstep(t, 1.9, 5.8);
+
+      for (let i = 0; i < COUNT; i++) {
+        const i3 = i * 3;
+        const ty = targetPos[i3 + 1];
+        const delay = (ty / 5.6) * 0.28;
+        const p = THREE.MathUtils.clamp((assemble - delay) / (1 - delay), 0, 1);
+        const ease = 1 - Math.pow(1 - p, 3);
+        const shimmer = 0.022 * Math.sin(now * 0.004 + phases[i]);
+
+        arr[i3] = THREE.MathUtils.lerp(startPos[i3], targetPos[i3], ease) + shimmer;
+        arr[i3 + 1] = THREE.MathUtils.lerp(startPos[i3 + 1], targetPos[i3 + 1], ease);
+        arr[i3 + 2] = THREE.MathUtils.lerp(startPos[i3 + 2], targetPos[i3 + 2], ease) + shimmer;
+      }
+      posAttr.needsUpdate = true;
+
+      if (autoSpin && playing) targetYaw += dt * 0.34;
+      yaw = THREE.MathUtils.lerp(yaw, targetYaw, 0.08);
+      dist = THREE.MathUtils.lerp(dist, targetDist, 0.08);
+      treeGroup.rotation.y = yaw;
+      camera.position.z = dist;
+
+      treeMat.opacity = 0.96 * masterAlpha;
+      ringMat.opacity = 0.68 * masterAlpha;
+      starMat.opacity = 0.98 * masterAlpha;
+      snowMat.opacity = 0.65 * masterAlpha;
+
+      if (playing) {
+        const sArr = snowGeo.getAttribute('position').array;
+        for (let i = 0; i < SNOW; i++) {
+          sArr[i * 3 + 1] -= snowVel[i] * dt;
+          sArr[i * 3] += Math.sin(now * 0.001 + i) * 0.0035;
+          if (sArr[i * 3 + 1] < -0.5) sArr[i * 3 + 1] = 10.5;
+        }
+        snowGeo.getAttribute('position').needsUpdate = true;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+</body>
+</html>
